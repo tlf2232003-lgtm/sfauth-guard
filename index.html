@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'none';">
+  <title>SFAuthGuard — Offline Salesforce Legacy Auth &amp; OAuth Auditor</title>
+  <meta name="description" content="Audit Salesforce Login History CSVs offline before Jan 31 SOAP login() security rules, Feb 20 OAuth username-password disablement, and Summer '27 removal.">
+  <link rel="canonical" href="https://tlf2232003-lgtm.github.io/sfauth-guard/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="SFAuthGuard — Offline Salesforce Legacy Auth &amp; OAuth Auditor">
+  <meta property="og:description" content="Audit Salesforce Login History CSVs offline before Jan 31 SOAP login() security rules, Feb 20 OAuth username-password disablement, and Summer '27 removal.">
+  <meta property="og:image" content="https://tlf2232003-lgtm.github.io/sfauth-guard/og-image.png">
+  <meta property="og:url" content="https://tlf2232003-lgtm.github.io/sfauth-guard/">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="badges">
+      <span class="badge green">100% Offline • Strict CSP (connect-src 'none')</span>
+      <span class="badge warn">Jan 31, 2027: Prod SOAP login() IP/Token &amp; 6-Mo Check</span>
+      <span class="badge danger">Feb 20, 2027: OAuth Username-Password Disabled (No Opt-Out)</span>
+      <span class="badge">Summer '27: SOAP login() Removed (API 31.0–64.0)</span>
+    </div>
+    <h1>Audit Salesforce Legacy Logins Offline Before Jan 31 &amp; Feb 20, 2027</h1>
+    <p class="lead">
+      Inspect your Salesforce <strong>Login History CSV</strong> and <strong>Login IP Ranges</strong> completely offline — usernames and source IPs never leave your browser. Separates the <strong>Jan 31, 2027</strong> Production SOAP <code>login()</code> security requirements from the <strong>Feb 20, 2027</strong> OAuth 2.0 username-password flow cutoff (no opt-out) and <strong>Summer '27</strong> full SOAP <code>login()</code> retirement (API 31.0–64.0).
+    </p>
+  </header>
+
+  <div class="tabs">
+    <button class="tab-btn active" data-tab="tabAudit">1. Login History CSV Auditor</button>
+    <button class="tab-btn" data-tab="tabIp">2. Login IP Range Width Checker (/8 &amp; /29)</button>
+    <button class="tab-btn" data-tab="tabGuide">3. Official Timeline, SOQL &amp; Replacement Paths</button>
+  </div>
+
+  <section id="tabAudit" class="tab-pane active">
+    <div class="kpi-grid">
+      <div class="kpi">
+        <div class="k-label">Total Login Events</div>
+        <div id="kpiTotal" class="k-val">—</div>
+        <div class="k-sub">Parsed locally in browser</div>
+      </div>
+      <div class="kpi">
+        <div class="k-label">OAuth Username-Password</div>
+        <div id="kpiOauth" class="k-val danger-txt">—</div>
+        <div class="k-sub">Disabled Feb 20, 2027 (no opt-out)</div>
+      </div>
+      <div class="kpi">
+        <div class="k-label">SOAP login() Events</div>
+        <div id="kpiSoap" class="k-val warn-txt">—</div>
+        <div class="k-sub">Jan 31 IP/Token + Summer '27 removal</div>
+      </div>
+      <div class="kpi">
+        <div class="k-label">Modern / Other Auth</div>
+        <div id="kpiSafe" class="k-val ok-txt">—</div>
+        <div class="k-sub">No legacy flow match</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Upload or Paste Salesforce Login History CSV</h2>
+      <p class="small">Export from Setup → Login History (CSV) or SOQL. Pre-loaded with synthetic <code>example.invalid</code> sample data.</p>
+      <div style="margin-bottom:10px;">
+        <input id="fileInput" type="file" accept=".csv,text/csv">
+      </div>
+      <textarea id="csvInput"></textarea>
+      <div class="btn-row">
+        <button id="runAuditBtn" type="button">Audit Login History</button>
+        <button id="loadSampleBtn" type="button" class="secondary">Reset Synthetic Sample</button>
+        <button id="exportCsvBtn" type="button" class="secondary">Export App Migration CSV</button>
+        <button id="exportMdBtn" type="button" class="secondary">Export Admin Markdown Runbook (Pro)</button>
+        <button id="exportIcsBtn" type="button" class="secondary">Export Jan 31 / Feb 20 .ICS (Pro)</button>
+      </div>
+      <div id="auditWarn" class="alert warn"></div>
+    </div>
+
+    <div class="card">
+      <h2>Detected Applications &amp; Official Replacement Paths</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Application</th>
+              <th>Auth Category</th>
+              <th>Volume</th>
+              <th>API Versions</th>
+              <th>Milestone</th>
+              <th>Official Salesforce Guidance</th>
+            </tr>
+          </thead>
+          <tbody id="auditBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="tabIp" class="tab-pane">
+    <div class="card">
+      <h2>SOAP <code>login()</code> Broad IP Range Checker (IPv4 <code>/8</code> &amp; IPv6 <code>/29</code>)</h2>
+      <p class="small">
+        Enforced in <strong>Sandbox on Dec 15, 2026</strong> and in <strong>Production on Jan 31, 2027</strong>: if an org or profile has Login IP ranges broader than <strong>IPv4 /8</strong> (16,777,216 addresses) or <strong>IPv6 /29</strong>, SOAP <code>login()</code> requires a <strong>security token</strong> or <strong>mTLS</strong> — otherwise it fails with <code>TOKEN_REQUIRED</code>.
+      </p>
+      <textarea id="ipInput"></textarea>
+      <div class="btn-row">
+        <button id="runIpBtn" type="button">Check IP Ranges</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Input Range / CIDR</th>
+              <th>Family</th>
+              <th>Status</th>
+              <th>Assessment</th>
+            </tr>
+          </thead>
+          <tbody id="ipBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="tabGuide" class="tab-pane">
+    <div class="card">
+      <h2>Exact Official Salesforce Timeline (No Conflated Dates)</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Date / Release</th>
+              <th>Scope</th>
+              <th>What Actually Happens</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Dec 15, 2026</strong></td>
+              <td>Sandbox — SOAP <code>login()</code></td>
+              <td>Broad IP range (&gt; IPv4 <code>/8</code> or IPv6 <code>/29</code>) security token / mTLS requirement active in Sandbox (<code>TOKEN_REQUIRED</code> if missing).</td>
+            </tr>
+            <tr>
+              <td><strong>Jan 31, 2027</strong></td>
+              <td>Production — SOAP <code>login()</code></td>
+              <td><strong>NOT full SOAP retirement.</strong> Two security checks take effect: (1) orgs/profiles with Login IP ranges broader than IPv4 <code>/8</code> or IPv6 <code>/29</code> require security token or mTLS (<code>TOKEN_REQUIRED</code>); (2) one-time check disables SOAP <code>login()</code> on orgs with <strong>zero SOAP <code>login()</code> activity in the past 6 months</strong>.</td>
+            </tr>
+            <tr>
+              <td><strong>Feb 20, 2027</strong></td>
+              <td>Connected Apps — OAuth 2.0 Username-Password</td>
+              <td>OAuth 2.0 username-password flow is <strong>disabled with no opt-out</strong>. Blocked requests log <code>OAuth Username-Password Flow Disabled</code> in Login History. Replace interactive logins with <strong>Web Server Flow + PKCE</strong>, and server-to-server with <strong>JWT Bearer</strong> or <strong>Client Credentials</strong>.</td>
+            </tr>
+            <tr>
+              <td><strong>Summer '27</strong></td>
+              <td>API 31.0–64.0 — SOAP <code>login()</code></td>
+              <td>Full retirement of SOAP <code>login()</code> across API 31.0–64.0. (API 65.0+ already does not include SOAP <code>login()</code>.)</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <h3 style="margin-top:16px;">Official SOQL Inventory Query</h3>
+      <pre class="code">SELECT Application FROM LoginHistory WHERE LoginSubType = 'OAuth Username-Password'</pre>
+      <div class="alert info">
+        <strong>6-Month Retention Blind-Spot Warning:</strong> Salesforce Login History only retains roughly <strong>6 months</strong> of login events. Annual or rarely-run batch scripts may not show up in Login History — audit Connected Apps and integration source code separately.
+      </div>
+    </div>
+  </section>
+
+  <div class="pro-box">
+    <h2 style="margin-top:0;">SFAuthGuard Pro Offline Kit — $24 One-Time</h2>
+    <p id="proStatus" class="small">Free tier: exports top 5 applications to CSV. Unlock Pro for unlimited App Migration CSV, Admin Cutover Markdown Runbook &amp; .ICS deadlines.</p>
+    <div class="grid-2" style="align-items:end;">
+      <div>
+        <label for="unlockCode">Already have an unlock code?</label>
+        <input id="unlockCode" type="text" placeholder="SFAUTH-PRO-XXXX">
+      </div>
+      <div>
+        <button id="unlockBtn" type="button">Unlock Pro Features</button>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    SFAuthGuard is an independent 100% offline utility and is not affiliated with Salesforce, Inc. Zero uploads, zero third-party trackers, zero unverified affiliate links.
+  </footer>
+</div>
+<script src="assets/config.js"></script>
+<script src="assets/affiliates.js"></script>
+<script src="assets/sfauthguard.js"></script>
+</body>
+</html>
